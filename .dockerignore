@@ -1,0 +1,8 @@
+node_modules
+docker-storage
+static
+dist
+.git
+.gitignore
+Dockerfile
+docker-compose.yml

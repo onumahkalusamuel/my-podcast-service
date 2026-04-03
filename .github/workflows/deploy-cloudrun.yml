@@ -1,0 +1,76 @@
+name: Deploy NestJS to Cloud Run via Artifact Registry
+
+on:
+  push:
+    branches:
+      - dev
+env:
+  GCP_PROJECT_ID: lykluk-467006
+  ARTIFACT_REPO: lykluk-container-repo
+  GCP_REGION: us-east1
+  SERVICE_NAME: example-service
+  GCP_BUCKET: lykluk
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v1
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Authenticate Docker with Artifact Registry
+        run: gcloud auth configure-docker ${{ env.GCP_REGION}}-docker.pkg.dev
+
+      - name: Build and Push Docker image
+        run: |
+          docker build -t ${{ env.GCP_REGION}}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REPO}}/${{ env.SERVICE_NAME}} .
+          docker push ${{ env.GCP_REGION}}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REPO}}/${{ env.SERVICE_NAME}}
+
+  test:
+    runs-on: ubuntu-latest
+    needs: build  # ensures tests run only after build completes
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+  deploy-to-cloud-run:
+      needs: test
+      runs-on: ubuntu-latest
+      steps:
+        - name: Authenticate to Google Cloud
+          uses: google-github-actions/auth@v2
+          with:
+            credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+        - name: Deploy to Cloud Run
+          run: |
+            gcloud run deploy ${{ env.SERVICE_NAME }} \
+              --image ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REPO}}/${{ env.SERVICE_NAME }}:latest \
+              --region ${{ env.GCP_REGION }} \
+              --platform managed \
+              --allow-unauthenticated \
+              --add-cloudsql-instances=lykluk-467006:us-east1:lyk-db \
+              --set-secrets=DATABASE_URL=DATABASE_URL:latest,AT_SECRET=AT_SECRET:latest,RT_SECRET=RT_SECRET:latest,TWILIO_ACCT_SID=TWILIO_ACCT_SID:latest,TWILIO_AUTH_TOKEN=TWILIO_AUTH_TOKEN:latest,TWILIO_VERIFY_SID=TWILIO_VERIFY_SID:latest \
+              --set-env-vars=NODE_ENV=production,GCP_PROJECT_ID=${{ env.GCP_PROJECT_ID }},GCP_BUCKET=${{ env.GCP_BUCKET }}
+    

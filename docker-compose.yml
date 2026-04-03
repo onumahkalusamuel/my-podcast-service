@@ -1,0 +1,74 @@
+services:
+
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: lykluk_podcast_service
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    # No `ports:` — not reachable outside the internal network
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no  # in-memory only, no persistence
+    networks:
+      - internal
+    # No `ports:` — not reachable outside the internal network
+
+  # ── Application ────────────────────────────────────────────────────────────
+
+  server:
+    build:
+      context: .
+      target: production
+    restart: unless-stopped
+    command: ["server"]
+    ports:
+      - "8000:8000"        # only the server is exposed to the host
+    env_file:
+      - .env.docker        # see below
+    volumes:
+      - ./docker-storage:/app/storage   # persistent local HLS/audio storage
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+    networks:
+      - internal
+
+  worker:
+    build:
+      context: .
+      target: production
+    restart: unless-stopped
+    command: ["worker"]
+    # No `ports:` — worker is internal only
+    env_file:
+      - .env.docker
+    environment:
+      PROCESS_JOBS: "true"
+    volumes:
+      - ./docker-storage:/app/storage   # shares same storage volume as server
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+    networks:
+      - internal
+
+volumes:
+  postgres_data:
+
+networks:
+  internal:
+    driver: bridge

@@ -1,0 +1,268 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearchPostgres"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                Int       @id @default(autoincrement())
+  email             String?   @unique
+  phone             String?   @unique
+  email_verified_at DateTime?
+  phone_verified_at DateTime?
+  deletedAt         DateTime?
+  username          String    @unique
+  publicKey         String    @unique
+  s3Root            String?   @unique @default(uuid())
+
+  profileId Int     @unique
+  profile   Profile @relation(fields: [profileId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  appEntities     AppEntity[]
+  podcastChannels PodcastChannel[]
+  contentReports  ContentReport[]
+
+  @@map("users")
+}
+
+model AppEntity {
+  id        Int    @id @default(autoincrement())
+  app_token String @unique
+
+  userId Int
+  user   User @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([app_token, userId])
+  @@map("app_entities")
+}
+
+model Profile {
+  id     Int       @id @default(autoincrement())
+  avatar String?
+  name   String
+  dob    DateTime? @db.Date
+  bio    String?
+
+  user User?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PodcastCategory {
+  id   Int    @id @default(autoincrement())
+  name String
+  slug String @unique
+
+  parentId Int?
+  parent   PodcastCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children PodcastCategory[] @relation("CategoryHierarchy")
+
+  createdAt DateTime @default(now())
+
+  podcasts PodcastCategoryMap[]
+}
+
+model PodcastChannel {
+  id          Int     @id @default(autoincrement())
+  uuid        String  @unique @default(uuid())
+  title       String  @unique
+  description String
+  coverImage  String?
+  language    String?
+
+  ownerId Int
+  owner   User @relation(fields: [ownerId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  episodes   PodcastEpisode[]
+  followers  PodcastFollow[]
+  categories PodcastCategoryMap[]
+  reports    ContentReport[]
+}
+
+model PodcastCategoryMap {
+  id Int @id @default(autoincrement())
+
+  podcastId  Int
+  categoryId Int
+
+  type CategoryType
+
+  podcast  PodcastChannel  @relation(fields: [podcastId], references: [id])
+  category PodcastCategory @relation(fields: [categoryId], references: [id])
+}
+
+enum CategoryType {
+  PRIMARY
+  SECONDARY
+}
+
+model PodcastEpisode {
+  id   Int    @id @default(autoincrement())
+  uuid String @unique @default(uuid())
+
+  podcastId Int
+  podcast   PodcastChannel @relation(fields: [podcastId], references: [id])
+
+  title       String
+  description String?
+
+  thumbnail String?
+
+  audioPath String?
+  hlsPath   String?
+
+  duration Int?
+
+  isPublished Boolean @default(false)
+
+  season    Int?
+  episodeNo Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  likes     EpisodeLike[]
+  comments  EpisodeComment[]
+  plays     EpisodePlayback[]
+  downloads EpisodeDownload[]
+  bookmarks EpisodeBookmark[]
+  reports   ContentReport[]
+}
+
+model EpisodePlayback {
+  id Int @id @default(autoincrement())
+
+  episodeId Int
+  episode   PodcastEpisode @relation(fields: [episodeId], references: [id])
+
+  userId Int
+
+  position  Int
+  completed Boolean @default(false)
+
+  lastPlayedAt DateTime @updatedAt @default(now())
+  createdAt    DateTime @default(now())
+
+  @@unique([episodeId, userId])
+}
+
+model EpisodeLike {
+  id Int @id @default(autoincrement())
+
+  episodeId Int
+  episode   PodcastEpisode @relation(fields: [episodeId], references: [id])
+
+  userId Int
+
+  createdAt DateTime @default(now())
+
+  @@unique([episodeId, userId])
+}
+
+model PodcastFollow {
+  id Int @id @default(autoincrement())
+
+  podcastId Int
+  podcast   PodcastChannel @relation(fields: [podcastId], references: [id])
+
+  userId Int
+
+  createdAt DateTime @default(now())
+
+  @@unique([podcastId, userId])
+}
+
+model EpisodeComment {
+  id Int @id @default(autoincrement())
+
+  episodeId Int
+  episode   PodcastEpisode @relation(fields: [episodeId], references: [id])
+
+  userId Int
+
+  message String
+
+  parentId Int?
+  parent   EpisodeComment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies  EpisodeComment[] @relation("CommentReplies")
+
+  likes EpisodeCommentLike[]
+
+  createdAt DateTime @default(now())
+}
+
+model EpisodeCommentLike {
+  id Int @id @default(autoincrement())
+
+  commentId Int
+  comment   EpisodeComment @relation(fields: [commentId], references: [id])
+
+  userId Int
+
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId])
+}
+
+model EpisodeDownload {
+  id Int @id @default(autoincrement())
+
+  episodeId Int
+  episode   PodcastEpisode @relation(fields: [episodeId], references: [id])
+
+  userId Int?
+
+  deviceId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([episodeId])
+}
+
+model EpisodeBookmark {
+  id Int @id @default(autoincrement())
+
+  episodeId Int
+  episode   PodcastEpisode @relation(fields: [episodeId], references: [id])
+
+  userId Int
+
+  createdAt DateTime @default(now())
+
+  @@unique([episodeId, userId])
+}
+
+model ContentReport {
+  id Int @id @default(autoincrement())
+
+  userId Int
+  user   User @relation(fields: [userId], references: [id])
+
+  podcastId Int?
+  podcast   PodcastChannel? @relation(fields: [podcastId], references: [id])
+
+  episodeId Int?
+  episode   PodcastEpisode? @relation(fields: [episodeId], references: [id])
+
+  reason String
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([podcastId])
+  @@index([episodeId])
+}
